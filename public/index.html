@@ -259,6 +259,7 @@
             <button class="seg-btn" data-preset="cornell" type="button">康奈尔玻璃盒</button>
             <button class="seg-btn" data-preset="nexus" type="button">星枢晶核</button>
             <button class="seg-btn" data-preset="sunset" type="button">日落海面</button>
+            <button class="seg-btn" data-preset="voxel" type="button">体素沙盒</button>
           </div>
         </div>
         <div class="converge-track" aria-hidden="true">
@@ -305,7 +306,16 @@
           </div>
 
           <div class="rt-group">
-            <h3>光照与焦散</h3>
+            <h3>光照与 HDR 环境</h3>
+            <label class="slider-row">
+              <span>HDR 环境贴图</span>
+              <select class="select-input" id="ctrl-env-preset">
+                <option value="0" selected>深海天文台（琥珀×冰青）</option>
+                <option value="1">黄金工作室（三点棚拍灯条）</option>
+                <option value="2">极地冰原（高海拔日光）</option>
+                <option value="3">暗室双灯（高反差轮廓光）</option>
+              </select>
+            </label>
             <label class="slider-row">
               <span>主光方位角 <b class="tabular" id="val-azimuth">41°</b></span>
               <input type="range" id="ctrl-azimuth" min="0" max="360" step="2" value="41" />
@@ -318,6 +328,31 @@
               <span>玻璃焦散强度 <b class="tabular" id="val-caustic">0.36</b></span>
               <input type="range" id="ctrl-caustic" min="0" max="1.2" step="0.04" value="0.36" />
             </label>
+          </div>
+
+          <div class="rt-group hidden" id="rt-voxel-group">
+            <h3>体素建造工具（Alt 放 / Shift 拆）</h3>
+            <div class="segmented full" id="voxel-tool-toggle" role="tablist" aria-label="体素操作工具">
+              <button class="seg-btn active" data-tool="orbit" type="button">旋转</button>
+              <button class="seg-btn" data-tool="place" type="button">放置方块</button>
+              <button class="seg-btn" data-tool="erase" type="button">敲除方块</button>
+            </div>
+            <label class="slider-row">
+              <span>方块材质</span>
+              <select class="select-input" id="ctrl-voxel-mat">
+                <option value="3" selected>冰晶玻璃（折射）</option>
+                <option value="2">拉丝黄铜（金属）</option>
+                <option value="1">暖沙石材（漫反射）</option>
+                <option value="4">暖琥珀灯块（发光）</option>
+                <option value="5">冰青灯块（发光）</option>
+                <option value="6">深青陶釉（缎面）</option>
+              </select>
+            </label>
+            <div class="rt-btn-row">
+              <button class="text-action" data-vox-preset="arch" type="button">天文拱门</button>
+              <button class="text-action" data-vox-preset="pyramid" type="button">玻璃金字塔</button>
+              <button class="text-action" data-vox-preset="empty" type="button">清空底座</button>
+            </div>
           </div>
 
           <div class="rt-group">

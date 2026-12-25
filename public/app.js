@@ -844,7 +844,18 @@ function bindEvents() {
   // 光追实验室
   document.querySelectorAll('#rt-presets .seg-btn').forEach((btn) => btn.addEventListener('click', () => {
     document.querySelectorAll('#rt-presets .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    document.getElementById('rt-voxel-group').classList.toggle('hidden', btn.dataset.preset !== 'voxel');
     ensureRaytracer()?.loadPreset(btn.dataset.preset);
+  }));
+  document.getElementById('ctrl-env-preset').addEventListener('change', (e) => ensureRaytracer()?.setEnvPreset(Number(e.target.value)));
+  document.querySelectorAll('#voxel-tool-toggle .seg-btn').forEach((btn) => btn.addEventListener('click', () => {
+    document.querySelectorAll('#voxel-tool-toggle .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    ensureRaytracer()?.setVoxelTool(btn.dataset.tool);
+  }));
+  document.getElementById('ctrl-voxel-mat').addEventListener('change', (e) => ensureRaytracer()?.setVoxelMat(Number(e.target.value)));
+  document.querySelectorAll('[data-vox-preset]').forEach((btn) => btn.addEventListener('click', () => {
+    ensureRaytracer()?.applyVoxelPreset(btn.dataset.voxPreset);
+    showToast(`已载入体素模板：${btn.textContent}`);
   }));
   document.querySelectorAll('#rt-quality .seg-btn').forEach((btn) => btn.addEventListener('click', () => {
     document.querySelectorAll('#rt-quality .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));

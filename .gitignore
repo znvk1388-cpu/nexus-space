@@ -7,6 +7,8 @@ data/
 .env.local
 node_modules/
 temp/
+__pycache__/
+*.pyc
 *.log
 .DS_Store
 Thumbs.db
