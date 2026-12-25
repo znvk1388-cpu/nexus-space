@@ -1,0 +1,12 @@
+# 本地私密数据与运行时文件（绝不上传 GitHub）
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local
+node_modules/
+temp/
+*.log
+.DS_Store
+Thumbs.db

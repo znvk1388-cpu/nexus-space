@@ -1,0 +1,15 @@
+{
+  "name": "nexus-space",
+  "version": "1.0.0",
+  "description": "星枢 · 3D 知识星系个人指挥台、本地知识库、WebGL2 实时光追实验室与专属 MCP Server",
+  "type": "module",
+  "scripts": {
+    "start": "node --no-warnings server.mjs",
+    "mcp": "node --no-warnings mcp-server.mjs",
+    "sync": "node --no-warnings -e \"import('./lib/db.mjs').then(async ({openDb}) => { const {syncAll} = await import('./lib/scanner.mjs'); const db = openDb(); console.log(JSON.stringify(syncAll(db), null, 2)); })\"",
+    "test": "node --no-warnings --test tests/smoke.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
