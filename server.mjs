@@ -24,7 +24,10 @@ import {
   updateNote,
   deleteNote,
   listProjects,
+  listProjectFamilies,
   getProjectById,
+  listVaultNotes,
+  buildNotionDigest,
   listDeliverables,
   listBookmarks,
   upsertBookmark,
@@ -38,6 +41,7 @@ import {
   getSyncMeta,
 } from './lib/db.mjs';
 import { syncAll } from './lib/scanner.mjs';
+import { readVaultNoteContent, captureToObsidianInbox, scanObsidianVaultToDb } from './lib/obsidian.mjs';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -171,6 +175,18 @@ function setupDirectoryWatchers(db) {
       // 个别目录不支持 watch 时依赖定时扫描
     }
   }
+  if (cfg.obsidianVaultPath && fs.existsSync(cfg.obsidianVaultPath)) {
+    try {
+      const vw = fs.watch(cfg.obsidianVaultPath, { recursive: true, persistent: false }, (_evt, fn) => {
+        if (!fn || /\.obsidian|99-系统[\\/]log\.md/i.test(String(fn))) return;
+        scheduleSync();
+      });
+      vw.on('error', () => {});
+      watchers.push(vw);
+    } catch {
+      // 忽略不支持递归监听的情况
+    }
+  }
 
   const interval = setInterval(() => {
     try { syncAll(db); } catch { /* ignore */ }
@@ -205,23 +221,34 @@ export function createNexusServer({ dbPath = null, skipInitialSync = false, enab
 
       if (pathname === '/api/overview' && method === 'GET') {
         const projects = listProjects(db);
+        const families = listProjectFamilies(db);
         const notes = listNotes(db);
+        const vaultNotes = listVaultNotes(db, { limit: 300 });
         const bookmarks = listBookmarks(db);
         const deliverables = listDeliverables(db);
         const prompts = listPrompts(db);
         const quotas = listQuotas(db, getMonthKey());
         const meta = getSyncMeta(db);
+        const cfg = loadLocalConfig();
         const origins = {};
         for (const p of projects) origins[p.origin || 'Antigravity'] = (origins[p.origin || 'Antigravity'] || 0) + 1;
         return sendJson(res, 200, {
           mode: 'local',
           counts: {
             projects: projects.length,
+            families: families.length,
             notes: notes.length,
+            vaultNotes: vaultNotes.length,
+            inboxCount: vaultNotes.filter((v) => v.folder === '01-收集箱').length,
             bookmarks: bookmarks.length,
             deliverables: deliverables.length,
             prompts: prompts.length,
             origins,
+          },
+          obsidian: {
+            enabled: Boolean(cfg.obsidianVaultPath && fs.existsSync(cfg.obsidianVaultPath)),
+            vaultName: cfg.obsidianVaultName || (cfg.obsidianVaultPath ? path.basename(cfg.obsidianVaultPath) : ''),
+            openUri: cfg.obsidianVaultName ? `obsidian://open?vault=${encodeURIComponent(cfg.obsidianVaultName)}` : '',
           },
           quotas,
           recentProjects: projects.slice(0, 6),
@@ -264,6 +291,43 @@ export function createNexusServer({ dbPath = null, skipInitialSync = false, enab
         const origin = url.searchParams.get('origin') || 'all';
         const stack = url.searchParams.get('stack') || 'all';
         return sendJson(res, 200, { projects: listProjects(db, { q, category, origin, stack }) });
+      }
+
+      if (pathname === '/api/projects/families' && method === 'GET') {
+        const q = url.searchParams.get('q') || '';
+        const origin = url.searchParams.get('origin') || 'all';
+        const stack = url.searchParams.get('stack') || 'all';
+        return sendJson(res, 200, { families: listProjectFamilies(db, { q, origin, stack }) });
+      }
+
+      if (pathname === '/api/obsidian/notes' && method === 'GET') {
+        const q = url.searchParams.get('q') || '';
+        const folder = url.searchParams.get('folder') || 'all';
+        const limit = Number(url.searchParams.get('limit') || 120);
+        return sendJson(res, 200, { notes: listVaultNotes(db, { q, folder, limit }) });
+      }
+
+      if (pathname === '/api/obsidian/note' && method === 'GET') {
+        const relPath = url.searchParams.get('relPath') || '';
+        return sendJson(res, 200, readVaultNoteContent(loadLocalConfig(), relPath));
+      }
+
+      if (pathname === '/api/obsidian/inbox' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const cfg = loadLocalConfig();
+        const saved = captureToObsidianInbox(cfg, {
+          title: body.title,
+          content: body.content,
+          source: body.source || '星枢速记',
+          tags: body.tags || [],
+          actor: body.actor || 'Antigravity',
+        });
+        scanObsidianVaultToDb(db, cfg);
+        return sendJson(res, 201, { saved });
+      }
+
+      if (pathname === '/api/export/notion-digest' && method === 'GET') {
+        return sendJson(res, 200, buildNotionDigest(db));
       }
 
       const readmeMatch = pathname.match(/^\/api\/projects\/(\d+)\/readme$/);
@@ -375,14 +439,17 @@ export function createNexusServer({ dbPath = null, skipInitialSync = false, enab
           mcpEntry,
           configJson: JSON.stringify(configObj, null, 2),
           tools: [
-            { name: 'nexus_search', desc: '全局检索项目、成品、笔记与书签' },
+            { name: 'nexus_search', desc: '全局检索项目、Obsidian 笔记、成品与书签' },
             { name: 'nexus_list_projects', desc: '读取并筛选全部自动发现的项目台账' },
-            { name: 'nexus_get_note', desc: '按 ID 或标题读取笔记及正反向双链' },
-            { name: 'nexus_create_note', desc: '创建本地 Markdown 笔记并解析 [[双链]]' },
+            { name: 'nexus_project_families', desc: '按系列归并同名项目并标出每个系列最新版' },
+            { name: 'nexus_search_obsidian', desc: '只读检索 Obsidian 主库并返回 obsidian:// 跳转链接' },
+            { name: 'nexus_capture_obsidian_inbox', desc: '按 AGENTS.md 规范写入 01-收集箱/ 并自动追加维护日志' },
+            { name: 'nexus_get_note', desc: '按 ID 或标题读取本地笔记及正反向双链' },
+            { name: 'nexus_create_note', desc: '创建本地 SQLite 笔记并解析 [[双链]]' },
             { name: 'nexus_update_note', desc: '更新笔记正文、标题、分类或标签' },
             { name: 'nexus_list_bookmarks', desc: '查询 AI 工具与收藏口令' },
             { name: 'nexus_toggle_quota', desc: '查看或切换本月权益回本打卡状态' },
-            { name: 'nexus_rescan_workspace', desc: '重新扫描全部本机项目目录增量入库' },
+            { name: 'nexus_rescan_workspace', desc: '重新扫描全部本机项目目录与 Obsidian 主库' },
           ],
         });
       }

@@ -6,6 +6,8 @@ import {
   createNote,
   updateNote,
   listProjects,
+  listProjectFamilies,
+  listVaultNotes,
   listBookmarks,
   listQuotas,
   toggleQuota,
@@ -13,7 +15,8 @@ import {
   buildKnowledgeGraph,
 } from './lib/db.mjs';
 import { syncAll } from './lib/scanner.mjs';
-import { getMonthKey } from './lib/config.mjs';
+import { getMonthKey, loadLocalConfig } from './lib/config.mjs';
+import { captureToObsidianInbox, scanObsidianVaultToDb } from './lib/obsidian.mjs';
 
 const db = openDb();
 // 首次挂载 MCP 时若尚未同步项目台账，自动扫描一次本机目录
@@ -122,10 +125,47 @@ const TOOLS = [
   },
   {
     name: 'nexus_rescan_workspace',
-    description: '重新扫描 data/config.local.json 中配置的全部本机项目目录，增量同步进星枢数据库。',
+    description: '重新扫描 data/config.local.json 中配置的全部本机项目目录与 Obsidian 主库，增量同步进星枢数据库。',
     inputSchema: {
       type: 'object',
       properties: {},
+    },
+  },
+  {
+    name: 'nexus_project_families',
+    description: '把同名/同系列多版本项目自动归并成项目家族，并标出每个系列的最新活跃目录与历史版本清单。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '关键词筛选（可选）' },
+        origin: { type: 'string', description: '来源筛选：Antigravity / Codex / Gemini（可选）' },
+      },
+    },
+  },
+  {
+    name: 'nexus_search_obsidian',
+    description: '只读检索本机 Obsidian 主库索引（知识页、日记、周报、项目、收集箱），返回摘要与 obsidian:// 跳转链接；绝不改动 02-原始资料/raw/。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '检索关键词（留空返回最近更新）' },
+        folder: { type: 'string', description: '可选目录筛选，如 03-知识页 / 04-日记 / 01-收集箱' },
+        limit: { type: 'number', description: '返回条数上限（默认 20）' },
+      },
+    },
+  },
+  {
+    name: 'nexus_capture_obsidian_inbox',
+    description: '严格遵守 AGENTS.md 铁律：只向 Obsidian 主库 01-收集箱/ 新建速记文件（不覆盖已有文件、不碰 02-原始资料/raw/），并自动追加一条 99-系统/log.md 维护记录。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '速记标题（可选，省略则取正文开头）' },
+        content: { type: 'string', description: '要存入收集箱的 Markdown 正文' },
+        source: { type: 'string', description: '来源说明（如 Antigravity 对话 / Codex 速记）' },
+        tags: { type: 'array', items: { type: 'string' }, description: '标签数组（可选）' },
+      },
+      required: ['content'],
     },
   },
 ];
@@ -180,6 +220,22 @@ function callTool(name, args = {}) {
     }
     case 'nexus_rescan_workspace':
       return syncAll(db);
+    case 'nexus_project_families':
+      return listProjectFamilies(db, { q: args.query || '', origin: args.origin || 'all' });
+    case 'nexus_search_obsidian':
+      return listVaultNotes(db, { q: args.query || '', folder: args.folder || 'all', limit: args.limit || 20 });
+    case 'nexus_capture_obsidian_inbox': {
+      const cfg = loadLocalConfig();
+      const saved = captureToObsidianInbox(cfg, {
+        title: args.title,
+        content: args.content,
+        source: args.source || 'MCP 速记',
+        tags: args.tags || [],
+        actor: 'Antigravity',
+      });
+      scanObsidianVaultToDb(db, cfg);
+      return saved;
+    }
     default:
       throw new Error(`未知工具: ${name}`);
   }

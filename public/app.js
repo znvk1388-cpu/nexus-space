@@ -11,8 +11,14 @@ const state = {
   view: 'dashboard',
   overview: null,
   projects: [],
+  families: [],
+  expandedFamilies: new Set(),
+  projectViewMode: 'family',
   bookmarks: [],
   notes: [],
+  vaultNotes: [],
+  notesSource: 'local',
+  activeVaultRelPath: null,
   activeNoteId: null,
   notePinned: false,
   projectOrigin: 'all',
@@ -178,18 +184,19 @@ function renderMarkdownInto(container, md, { clickableWiki = false } = {}) {
     return id;
   };
 
-  let html = esc(md || '');
+  let html = esc(String(md || '').replace(/\r\n?/g, '\n'));
   html = html.replace(/```([\s\S]*?)```/g, (_, code) => stash(`<pre><code>${code.trim()}</code></pre>`));
   html = html.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
   html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
   html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
   html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  if (clickableWiki) {
-    html = html.replace(/\[\[([^[\]|#]+)(?:[|#]([^[\]]*))?\]\]/g, (_, target, label) => {
-      return `<a class="wikilink" data-wiki="${target.trim()}">${(label || target).trim()}</a>`;
-    });
-  }
+  html = html.replace(/\[\[([^[\]|#]+)(?:[|#]([^[\]]*))?\]\]/g, (_, target, label) => {
+    const display = (label || target.split('/').pop()).trim();
+    return clickableWiki
+      ? `<a class="wikilink" data-wiki="${target.trim()}">${display}</a>`
+      : `<span class="wikilink">${display}</span>`;
+  });
 
   const lines = html.split('\n');
   const out = [];
@@ -223,6 +230,7 @@ async function loadOverview() {
     document.getElementById('stat-bookmarks').textContent = state.overview.counts.bookmarks;
     document.getElementById('stat-deliverables').textContent = 0;
     document.getElementById('dash-sync-info').textContent = '静态演示网站模式 · 笔记与打卡保存在本地浏览器';
+    document.getElementById('obsidian-status-text').textContent = '静态演示模式：克隆仓库并在本地运行后可自动接入你的 Obsidian Vault';
     document.getElementById('demo-banner').classList.remove('hidden');
     document.getElementById('btn-rescan').textContent = '演示模式';
     renderQuotas(quotas);
@@ -233,17 +241,34 @@ async function loadOverview() {
   const data = await api('/api/overview');
   state.overview = data;
   document.getElementById('stat-projects').textContent = data.counts.projects;
-  document.getElementById('stat-notes').textContent = data.counts.notes;
+  const totalNotes = (data.counts.vaultNotes || 0) + (data.counts.notes || 0);
+  document.getElementById('stat-notes').textContent = totalNotes;
+  document.getElementById('stat-notes-lbl').textContent = data.counts.vaultNotes
+    ? `Obsidian ${data.counts.vaultNotes} + 速记 ${data.counts.notes}`
+    : '本地笔记';
   document.getElementById('stat-bookmarks').textContent = data.counts.bookmarks;
   document.getElementById('stat-deliverables').textContent = data.counts.deliverables;
 
   const watchCount = data.meta.watch_roots_count || 0;
   const syncText = data.meta.last_sync_at
-    ? `上次自动同步 ${new Date(data.meta.last_sync_at).toLocaleString('zh-CN')} · 正在实时监听 ${watchCount} 个开发根目录`
+    ? `上次自动同步 ${new Date(data.meta.last_sync_at).toLocaleString('zh-CN')} · 正在监听 ${watchCount} 个项目根目录`
     : '已连接本地 SQLite 数据库';
   document.getElementById('dash-sync-info').textContent = syncText;
   document.getElementById('projects-subinfo').textContent =
-    `已自动聚合 Antigravity / Codex / Gemini 等 ${watchCount} 个根目录（蓝点代表已建 Git 仓库）`;
+    `已合并为 ${data.counts.families || data.counts.projects} 个项目系列（共 ${data.counts.projects} 个目录，蓝点代表已建 Git）`;
+
+  const obsText = document.getElementById('obsidian-status-text');
+  const obsOpen = document.getElementById('btn-open-obsidian-vault');
+  if (data.obsidian?.enabled) {
+    obsText.textContent = `已只读索引主库「${data.obsidian.vaultName}」：共 ${data.counts.vaultNotes || 0} 篇笔记（收集箱 ${data.counts.inboxCount || 0} 条 · 绝不碰 raw/）`;
+    if (data.obsidian.openUri) {
+      obsOpen.href = data.obsidian.openUri;
+      obsOpen.classList.remove('hidden');
+    }
+  } else {
+    obsText.textContent = '未配置 Obsidian Vault，可在 data/config.local.json 中填写 obsidianVaultPath';
+    obsOpen.classList.add('hidden');
+  }
 
   renderQuotas(data.quotas);
   renderPrompts(data.prompts || []);
@@ -320,9 +345,18 @@ function renderQuotas(quotas) {
 async function loadProjects() {
   if (state.demoMode) {
     state.projects = DEMO_DATA.projects;
+    state.families = DEMO_DATA.projects.map((p) => ({
+      family: p.name,
+      count: 1,
+      latestDate: p.date,
+      origins: [p.origin],
+      latest: { ...p, isLatest: true },
+      members: [{ ...p, isLatest: true }],
+    }));
   } else {
-    const data = await api('/api/projects');
-    state.projects = data.projects || [];
+    const [pRes, fRes] = await Promise.all([api('/api/projects'), api('/api/projects/families')]);
+    state.projects = pRes.projects || [];
+    state.families = fRes.families || [];
   }
   const stacks = new Set();
   for (const p of state.projects) {
@@ -335,30 +369,20 @@ async function loadProjects() {
   renderProjects();
 }
 
-function renderProjects() {
-  const tbody = document.getElementById('projects-tbody');
-  const q = state.projectQuery.trim().toLowerCase();
-  const filtered = state.projects.filter((p) => {
-    if (state.projectOrigin !== 'all' && (p.origin || 'Antigravity') !== state.projectOrigin) return false;
-    if (state.projectStack !== 'all' && !(p.stack || '').includes(state.projectStack)) return false;
-    if (q) {
-      const hay = `${p.name} ${p.summary} ${p.origin} ${p.stack} ${p.status}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  document.getElementById('projects-count-label').textContent = `显示 ${filtered.length} / ${state.projects.length} 个项目`;
-  if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted">没有匹配的项目</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = filtered.map((p) => `
-    <tr>
+function renderProjectRowHtml(p, { isChild = false, family = null } = {}) {
+  const expandBtn =
+    !isChild && family && family.count > 1
+      ? `<button class="text-action accent-text" data-toggle-family="${esc(family.family)}" type="button">${state.expandedFamilies.has(family.family) ? '收起' : `展开 ${family.count} 版`}</button>`
+      : '';
+  return `
+    <tr class="${isChild ? 'family-child-row' : ''}">
       <td class="tabular muted">${esc(p.date)}</td>
       <td>
-        <div class="proj-name">${p.has_git ? '<span class="git-dot" title="已建 Git 仓库"></span>' : ''}${esc(p.name)}</div>
+        <div class="proj-name">
+          ${p.has_git ? '<span class="git-dot" title="已建 Git 仓库"></span>' : ''}
+          ${esc(p.name)}
+          ${!isChild && family && family.count > 1 ? `<span class="latest-mark">最新</span><span class="family-meta">· ${esc(family.family)}</span>` : ''}
+        </div>
         <div class="proj-summary">${esc(p.summary)}</div>
       </td>
       <td class="muted">${esc(p.origin || 'Antigravity')}</td>
@@ -366,13 +390,66 @@ function renderProjects() {
       <td class="muted">${esc(p.status)}</td>
       <td>
         <div class="table-actions">
+          ${expandBtn}
           ${p.readme_path ? `<button class="text-action" data-readme-id="${p.id}" type="button">README</button>` : ''}
           ${p.project_path ? `<button class="text-action" data-open="${esc(p.project_path)}" type="button">源码</button>` : ''}
           ${p.deliverable_path ? `<button class="text-action accent-text" data-open="${esc(p.deliverable_path)}" type="button">成品</button>` : ''}
         </div>
       </td>
-    </tr>`).join('');
+    </tr>`;
+}
 
+function renderProjects() {
+  const tbody = document.getElementById('projects-tbody');
+  const q = state.projectQuery.trim().toLowerCase();
+  const matches = (p) => {
+    if (state.projectOrigin !== 'all' && (p.origin || 'Antigravity') !== state.projectOrigin) return false;
+    if (state.projectStack !== 'all' && !(p.stack || '').includes(state.projectStack)) return false;
+    if (q) {
+      const hay = `${p.name} ${p.family || ''} ${p.summary} ${p.origin} ${p.stack} ${p.status}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  };
+
+  if (state.projectViewMode === 'family') {
+    const matchedFamilies = state.families
+      .map((f) => ({ ...f, matchedMembers: f.members.filter(matches) }))
+      .filter((f) => f.matchedMembers.length > 0);
+    document.getElementById('projects-count-label').textContent =
+      `显示 ${matchedFamilies.length} 个系列（共 ${matchedFamilies.reduce((s, f) => s + f.matchedMembers.length, 0)} / ${state.projects.length} 目录）`;
+    if (!matchedFamilies.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">没有匹配的项目</td></tr>';
+      return;
+    }
+    const rows = [];
+    for (const f of matchedFamilies) {
+      rows.push(renderProjectRowHtml(f.matchedMembers[0], { family: { ...f, count: f.matchedMembers.length } }));
+      if (f.matchedMembers.length > 1 && state.expandedFamilies.has(f.family)) {
+        for (const child of f.matchedMembers.slice(1)) {
+          rows.push(renderProjectRowHtml(child, { isChild: true }));
+        }
+      }
+    }
+    tbody.innerHTML = rows.join('');
+  } else {
+    const filtered = state.projects.filter(matches);
+    document.getElementById('projects-count-label').textContent = `显示 ${filtered.length} / ${state.projects.length} 个项目`;
+    if (!filtered.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">没有匹配的项目</td></tr>';
+      return;
+    }
+    tbody.innerHTML = filtered.map((p) => renderProjectRowHtml(p)).join('');
+  }
+
+  tbody.querySelectorAll('[data-toggle-family]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.toggleFamily;
+      if (state.expandedFamilies.has(key)) state.expandedFamilies.delete(key);
+      else state.expandedFamilies.add(key);
+      renderProjects();
+    });
+  });
   tbody.querySelectorAll('[data-open]').forEach((btn) => {
     btn.addEventListener('click', () => openLocalPath(btn.dataset.open));
   });
@@ -457,22 +534,25 @@ async function loadGraph() {
 function renderInspector(node) {
   const drawer = document.getElementById('galaxy-inspector');
   if (!node) { drawer.classList.add('hidden'); return; }
-  const kindMap = { core: '核心星枢', hub: '星域中枢', project: '项目台账', note: '知识笔记', bookmark: 'AI 工具', deliverable: '成品归档' };
+  const kindMap = { core: '核心星枢', hub: '星域中枢', project: '项目台账', note: '星枢速记', vault: 'Obsidian 笔记', bookmark: 'AI 工具', deliverable: '成品归档' };
   document.getElementById('insp-kind').textContent = kindMap[node.kind] || '节点';
   document.getElementById('insp-title').textContent = node.label;
-  document.getElementById('insp-meta').textContent = [node.origin, node.stack, node.date, node.status].filter(Boolean).join(' · ');
+  document.getElementById('insp-meta').textContent = [node.origin, node.group, node.stack, node.date, node.status].filter(Boolean).join(' · ');
   document.getElementById('insp-summary').textContent = node.summary || '暂无详细摘要';
 
   const actions = document.getElementById('insp-actions');
   const btns = [];
+  if (node.kind === 'vault' && node.obsidian_uri) btns.push(`<a class="btn-primary" style="text-align:center;text-decoration:none" href="${esc(node.obsidian_uri)}">在 Obsidian 中打开</a>`);
+  if (node.kind === 'vault' && node.rel_path && !state.demoMode) btns.push(`<button class="text-action accent-text" data-insp="open-vault-preview" type="button">在星枢中预览原文</button>`);
   if (node.kind === 'note' && node.rawId) btns.push(`<button class="btn-primary" data-insp="open-note" type="button">打开并编辑笔记</button>`);
   if (node.readme_path && !state.demoMode) btns.push(`<button class="text-action accent-text" data-insp="open-readme" type="button">预览 README</button>`);
-  if (node.path && !state.demoMode) btns.push(`<button class="btn-primary" data-insp="open-path" type="button">在资源管理器打开</button>`);
+  if (node.path && !state.demoMode) btns.push(`<button class="text-action" data-insp="open-path" type="button">在资源管理器打开</button>`);
   if (node.deliverable_path && !state.demoMode) btns.push(`<button class="text-action accent-text" data-insp="open-del" type="button">定位成品文件</button>`);
   if (node.url) btns.push(`<a class="btn-primary" style="text-align:center;text-decoration:none" href="${esc(node.url)}" target="_blank" rel="noopener noreferrer">打开网页</a>`);
   if (node.prompt) btns.push(`<button class="text-action" data-insp="copy-prompt" type="button">复制对应口令</button>`);
   actions.innerHTML = btns.join('');
 
+  actions.querySelector('[data-insp="open-vault-preview"]')?.addEventListener('click', () => openVaultModal(node.rel_path));
   actions.querySelector('[data-insp="open-note"]')?.addEventListener('click', () => { switchView('notes'); openNoteById(node.rawId); });
   actions.querySelector('[data-insp="open-readme"]')?.addEventListener('click', () => openProjectReadme(node.rawId));
   actions.querySelector('[data-insp="open-path"]')?.addEventListener('click', () => openLocalPath(node.path));
@@ -519,8 +599,42 @@ function syncRaytracerObjectControls(objects, selectedIndex) {
   document.getElementById('val-emit').textContent = obj.emission.toFixed(1);
 }
 
+async function openVaultModal(relPath) {
+  try {
+    const data = await api(`/api/obsidian/note?relPath=${encodeURIComponent(relPath)}`);
+    document.getElementById('readme-title').textContent = `Obsidian · ${data.title}`;
+    renderMarkdownInto(document.getElementById('readme-body'), data.content);
+    document.getElementById('readme-backdrop').classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 // ===== 知识库 =====
 async function loadNotes(q = '') {
+  const isObs = state.notesSource === 'obsidian';
+  document.getElementById('btn-new-note').classList.toggle('hidden', isObs);
+  document.getElementById('btn-note-pin').classList.toggle('hidden', isObs);
+  document.getElementById('btn-note-delete').classList.toggle('hidden', isObs);
+  document.getElementById('btn-note-save').classList.toggle('hidden', isObs);
+
+  if (isObs) {
+    if (state.demoMode) {
+      state.vaultNotes = [];
+    } else {
+      state.vaultNotes = (await api(`/api/obsidian/notes${q ? `?q=${encodeURIComponent(q)}` : ''}`)).notes || [];
+    }
+    renderVaultNotesList();
+    if (state.vaultNotes.length > 0 && (!state.activeVaultRelPath || !state.vaultNotes.some((v) => v.rel_path === state.activeVaultRelPath))) {
+      openVaultNoteInPane(state.vaultNotes[0].rel_path);
+    }
+    return;
+  }
+
+  document.getElementById('btn-open-in-obsidian').classList.add('hidden');
+  document.getElementById('note-content').readOnly = false;
+  document.getElementById('note-title').readOnly = false;
+
   if (state.demoMode) {
     let notes = loadDemoNotes();
     if (q) {
@@ -534,6 +648,44 @@ async function loadNotes(q = '') {
   renderNotesList();
   if (!state.activeNoteId && state.notes.length > 0) openNoteById(state.notes[0].id);
   else if (state.activeNoteId && !state.notes.some((n) => n.id === state.activeNoteId) && state.notes.length > 0) openNoteById(state.notes[0].id);
+}
+
+function renderVaultNotesList() {
+  const list = document.getElementById('notes-list');
+  if (!state.vaultNotes.length) {
+    list.innerHTML = '<div style="padding:18px" class="muted">暂无匹配的 Obsidian 笔记</div>';
+    return;
+  }
+  list.innerHTML = state.vaultNotes.map((v) => `
+    <button class="note-list-item ${v.rel_path === state.activeVaultRelPath ? 'active' : ''}" data-rel="${esc(v.rel_path)}" type="button">
+      <div class="note-list-title">${esc(v.title)}</div>
+      <div class="note-list-meta">${esc(v.folder)} · ${esc(v.updated_at.slice(0, 10))}</div>
+    </button>`).join('');
+  list.querySelectorAll('.note-list-item').forEach((btn) => {
+    btn.addEventListener('click', () => openVaultNoteInPane(btn.dataset.rel));
+  });
+}
+
+async function openVaultNoteInPane(relPath) {
+  try {
+    const data = await api(`/api/obsidian/note?relPath=${encodeURIComponent(relPath)}`);
+    state.activeVaultRelPath = relPath;
+    document.getElementById('note-title').value = data.title;
+    document.getElementById('note-title').readOnly = true;
+    document.getElementById('note-category').value = relPath.split('/')[0] || '首页';
+    document.getElementById('note-tags').value = (data.meta?.tags || []).join(', ');
+    document.getElementById('note-content').value = data.content;
+    document.getElementById('note-content').readOnly = true;
+    document.getElementById('note-save-status').textContent = 'Obsidian 主库只读预览（防止双端冲突）';
+    const obsLink = document.getElementById('btn-open-in-obsidian');
+    obsLink.href = data.obsidian_uri || '#';
+    obsLink.classList.toggle('hidden', !data.obsidian_uri);
+    renderMarkdownInto(document.getElementById('note-preview'), data.content, { clickableWiki: false });
+    document.getElementById('note-backlinks').innerHTML = `<span>来源路径：<code>${esc(relPath)}</code> · 如需编辑请点右上角「在 Obsidian 打开」</span>`;
+    renderVaultNotesList();
+  } catch (err) {
+    showToast(err.message);
+  }
 }
 
 function renderNotesList() {
@@ -663,14 +815,17 @@ async function loadMcpConfig() {
     dbPath: 'data/nexus.db（仅本地版启用）',
     notesMirrorDir: 'data/notes/（仅本地版启用）',
     tools: [
-      { name: 'nexus_search', desc: '全局检索项目、成品、笔记与书签' },
+      { name: 'nexus_search', desc: '全局检索项目、Obsidian 笔记、成品与书签' },
       { name: 'nexus_list_projects', desc: '读取并筛选全部自动发现的项目台账' },
+      { name: 'nexus_project_families', desc: '按系列归并同名项目并标出最新版' },
+      { name: 'nexus_search_obsidian', desc: '只读检索 Obsidian 主库并返回跳转链接' },
+      { name: 'nexus_capture_obsidian_inbox', desc: '按 AGENTS.md 写入 01-收集箱/ 并自动记日志' },
       { name: 'nexus_get_note', desc: '按 ID 或标题读取笔记及正反向双链' },
       { name: 'nexus_create_note', desc: '创建本地 Markdown 笔记并解析 [[双链]]' },
       { name: 'nexus_update_note', desc: '更新笔记正文、标题、分类或标签' },
       { name: 'nexus_list_bookmarks', desc: '查询 AI 工具与收藏口令' },
       { name: 'nexus_toggle_quota', desc: '查看或切换本月权益回本打卡状态' },
-      { name: 'nexus_rescan_workspace', desc: '重新扫描全部本机项目目录增量入库' },
+      { name: 'nexus_rescan_workspace', desc: '重新扫描全部本机项目目录与 Obsidian 主库' },
     ],
   };
   const data = state.demoMode ? fallback : await api('/api/mcp-config');
@@ -718,9 +873,10 @@ async function updatePalette(q) {
       const res = await api(`/api/search?q=${encodeURIComponent(q)}&limit=12`);
       searchResults = (res.results || []).map((r) => ({
         title: r.title,
-        subtitle: `${r.type === 'note' ? '笔记' : r.type === 'project' ? '项目' : r.type === 'bookmark' ? '书签' : '成品'} · ${r.subtitle}`,
+        subtitle: `${r.type === 'vault' ? 'Obsidian' : r.type === 'note' ? '速记' : r.type === 'project' ? '项目' : r.type === 'bookmark' ? '书签' : '成品'} · ${r.subtitle}`,
         run: () => {
-          if (r.type === 'note' && r.noteId) { switchView('notes'); openNoteById(r.noteId); }
+          if (r.type === 'vault' && r.obsidian_uri) window.open(r.obsidian_uri, '_self');
+          else if (r.type === 'note' && r.noteId) { state.notesSource = 'local'; switchView('notes'); openNoteById(r.noteId); }
           else if (r.type === 'bookmark' && r.url) window.open(r.url, '_blank', 'noopener,noreferrer');
           else if (r.path) openLocalPath(r.path);
         },
@@ -782,6 +938,50 @@ function bindEvents() {
   }));
 
   document.getElementById('btn-rescan').addEventListener('click', triggerRescan);
+  document.getElementById('btn-copy-notion-digest').addEventListener('click', async () => {
+    if (state.demoMode) {
+      const md = '# 星枢项目总表（演示模式）\n\n克隆仓库本地运行后即可一键导出全部项目系列与 Obsidian 近期知识库汇总。';
+      return copyText(md, '已复制 Notion 模板（演示模式）');
+    }
+    try {
+      const data = await api('/api/export/notion-digest');
+      copyText(data.markdown, `已复制 ${data.familyCount} 个项目系列的 Notion 总表`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+  document.getElementById('obsidian-inbox-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = document.getElementById('obs-inbox-title').value.trim();
+    const content = document.getElementById('obs-inbox-content').value.trim();
+    if (!content) return;
+    if (state.demoMode) return showToast('在线演示模式无法写入本地 Obsidian 收集箱');
+    try {
+      const res = await api('/api/obsidian/inbox', {
+        method: 'POST',
+        body: JSON.stringify({ title, content, source: '星枢指挥台', tags: ['速记'], actor: '用户速记' }),
+      });
+      e.target.reset();
+      showToast(`已投递 ${res.saved.rel_path} 并记录维护日志`);
+      loadOverview();
+      if (state.view === 'galaxy') loadGraph();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+  document.querySelectorAll('#project-view-mode .seg-btn').forEach((btn) => btn.addEventListener('click', () => {
+    document.querySelectorAll('#project-view-mode .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+      b.setAttribute('aria-selected', String(b === btn));
+    });
+    state.projectViewMode = btn.dataset.mode;
+    renderProjects();
+  }));
+  document.querySelectorAll('#notes-source-toggle .seg-btn').forEach((btn) => btn.addEventListener('click', () => {
+    document.querySelectorAll('#notes-source-toggle .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    state.notesSource = btn.dataset.src;
+    loadNotes(document.getElementById('notes-search').value.trim());
+  }));
   document.getElementById('btn-refresh-feeds').addEventListener('click', loadFeeds);
   document.getElementById('btn-toggle-quota-form').addEventListener('click', () => document.getElementById('quota-add-form').classList.toggle('hidden'));
   document.getElementById('quota-add-form').addEventListener('submit', async (e) => {

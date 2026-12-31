@@ -8,7 +8,9 @@
 
 ## 核心特性（融合多个优秀开源作品灵感）
 
-- **全盘项目自动发现与监听（指挥台）**：配置 `data/config.local.json` 后自动扫描多根目录（支持分类目录与扁平目录），探测技术栈、Git 状态、启动入口与 `README.md` 摘要；通过 `fs.watch` + 定时增量扫秒自动收录新项目。
+- **全盘项目自动发现与家族分组（指挥台）**：配置 `data/config.local.json` 后自动扫描多根目录（支持分类目录、扁平目录与中英别名合并 `familyAliases`），自动将多版本同名项目折叠为系列并标记最新版；通过 `fs.watch` + 定时增量扫描实时收录新项目。
+- **Obsidian 主库与 Notion 单向看板联动**：只读索引 Obsidian Vault（跳过 `02-原始资料/raw/` 保护原文，图谱中融合 `[[双链]]` 并支持 `obsidian://` 一键跳转）；速记与 `Ctrl+Alt+K` 浮窗严格遵循 `AGENTS.md` 写入 `01-收集箱/` 并自动追加维护日志；一键导出 Notion 重点项目系列总表与知识周报。
+- **专属 MCP Server（11 个工具）**：零依赖 stdio JSON-RPC 2.0 服务 `mcp-server.mjs`，内置项目家族归并、Obsidian 只读检索、收集箱写入记日志等 11 个工具与 2 个资源，让 Antigravity / Codex / Claude / Cursor 共用同一套本地大脑。
 - **仪表盘与多主题体验**（借鉴 `glanceapp/glance`、`lissy93/dashy`）：实时时钟、技术热榜（支持离线兜底）、3 套精选主题（`深海天文台` / `极地银灰` / `森林苔岩`）、月度权益回本打卡、AI 工具书签与 `Ctrl+K` 全局命令面板。
 - **3D 知识星系**（借鉴 `vasturiano/3d-force-graph`、Obsidian Graph View）：支持 **`天文台轨道`** 与 **`3D 引力物理`**（Coulomb 排斥 + Hooke 弹簧）双模式切换、`Shift+拖拽` 固定星体位置、来源过滤、悬停 `1-hop` 邻域高亮、防重叠中文标签与双击聚焦。
 - **WebGL2 实时光追实验室**（借鉴 `erichlof/THREE.js-PathTracing-Renderer`）：纯 GLSL 渐进式蒙特卡洛路径追踪（`RGBA32F` HDR 累加，兼容 `RGBA16F`/`RGBA8` 自动回退），内置 **4 套程序化 HDRI 环境贴图**（深海天文台 / 黄金工作室 / 极地冰原 / 暗室双灯）、**玻璃投影焦散光斑**、薄透镜景深 DoF、ACES 色调映射、目标采样自动收敛（`32 / 64 / 128 / 256 / 无限 SPP`）、**6 套预设场景（含实时 `8×8×8` 光追体素建造沙盒，支持 Alt 放/Shift 拆与 6 种物理材质！）** 与无损 PNG 大片导出。

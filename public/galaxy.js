@@ -3,6 +3,7 @@ const KIND_COLORS = {
   hub: { main: '#82D4EE', glow: 'rgba(100, 200, 232, 0.42)', ring: 'rgba(100, 200, 232, 0.28)' },
   project: { main: '#E6A85C', glow: 'rgba(230, 168, 92, 0.38)', ring: 'rgba(230, 168, 92, 0.22)' },
   note: { main: '#64C8E8', glow: 'rgba(100, 200, 232, 0.36)', ring: 'rgba(100, 200, 232, 0.2)' },
+  vault: { main: '#5EEAD4', glow: 'rgba(94, 234, 212, 0.38)', ring: 'rgba(94, 234, 212, 0.24)' },
   bookmark: { main: '#9AB9D9', glow: 'rgba(154, 185, 217, 0.30)', ring: 'rgba(154, 185, 217, 0.16)' },
   deliverable: { main: '#D4A872', glow: 'rgba(212, 168, 114, 0.32)', ring: 'rgba(212, 168, 114, 0.18)' },
 };
@@ -219,7 +220,7 @@ export class KnowledgeGalaxy {
       } else {
         const domain =
           n.kind === 'project' ? (n.origin || 'Antigravity')
-            : n.kind === 'note' ? 'notes'
+            : (n.kind === 'note' || n.kind === 'vault') ? 'notes'
               : n.kind === 'bookmark' ? 'bookmarks'
                 : 'deliverables';
         countByDomain[domain] = (countByDomain[domain] || 0) + 1;
@@ -608,7 +609,7 @@ export class KnowledgeGalaxy {
         p.raw.kind === 'hub' ||
         (activeFocusId && isNeighbor) ||
         (this.searchQuery && p.matched) ||
-        (p.raw.kind === 'note' && p.scale > 0.72) ||
+        ((p.raw.kind === 'note' || p.raw.kind === 'vault') && p.scale > 0.72) ||
         p.scale > 1.3;
 
       if (wantLabel) {

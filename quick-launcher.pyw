@@ -211,9 +211,9 @@ class NexusQuickLauncher:
         if q.startswith("+ ") and len(q) > 2:
             self.items = [{"type": "quick_note", "text": q[2:].strip()}]
             self.listbox.delete(0, tk.END)
-            self.listbox.insert(tk.END, f"✦ 速记写入知识库：{q[2:].strip()}")
+            self.listbox.insert(tk.END, f"✦ 速记写入 Obsidian 收集箱：{q[2:].strip()}")
             self.listbox.selection_set(0)
-            self.status_var.set("回车直接保存到星枢 SQLite 知识库")
+            self.status_var.set("回车优先写入 Obsidian 01-收集箱/ 并记日志（未配置则存本地库）")
             return
 
         def fetch():
@@ -236,7 +236,7 @@ class NexusQuickLauncher:
     def _render_items(self, results, q):
         self.items = results
         self.listbox.delete(0, tk.END)
-        type_map = {"project": "项目", "note": "笔记", "bookmark": "工具", "deliverable": "成品"}
+        type_map = {"project": "项目", "note": "笔记", "vault": "Obsidian", "bookmark": "工具", "deliverable": "成品"}
         for r in results:
             label = type_map.get(r.get("type"), "条目")
             self.listbox.insert(tk.END, f"[{label}] {r.get('title', '')}   ·   {r.get('subtitle', '')}")
@@ -255,12 +255,23 @@ class NexusQuickLauncher:
             text = item["text"]
             title = text[:24]
             try:
-                api_post("/api/notes", {"title": title, "content": f"# {title}\n\n{text}\n", "category": "速记", "tags": ["速记", "浮窗"]})
+                api_post("/api/obsidian/inbox", {"title": title, "content": text, "source": "Ctrl+Alt+K 速搜浮窗", "tags": ["速记", "浮窗"], "actor": "用户速记"})
                 self.query_var.set("")
-                self.status_var.set(f"已速记：{title}")
+                self.status_var.set(f"已写入 Obsidian 01-收集箱：{title}")
                 self.refresh_results("")
-            except Exception as exc:
-                self.status_var.set(f"保存失败：{exc}")
+            except Exception:
+                try:
+                    api_post("/api/notes", {"title": title, "content": f"# {title}\n\n{text}\n", "category": "速记", "tags": ["速记", "浮窗"]})
+                    self.query_var.set("")
+                    self.status_var.set(f"已速记到星枢：{title}")
+                    self.refresh_results("")
+                except Exception as exc:
+                    self.status_var.set(f"保存失败：{exc}")
+            return
+
+        if t == "vault" and item.get("obsidian_uri"):
+            webbrowser.open(item["obsidian_uri"])
+            self.hide()
             return
 
         if t == "bookmark" and item.get("url"):

@@ -65,7 +65,7 @@
           </div>
           <div class="metric-item" data-jump="notes">
             <span class="metric-val tabular" id="stat-notes">0</span>
-            <span class="metric-lbl">本地笔记</span>
+            <span class="metric-lbl" id="stat-notes-lbl">Obsidian 与笔记</span>
           </div>
           <div class="metric-item" data-jump="dashboard-bookmarks">
             <span class="metric-val tabular" id="stat-bookmarks">0</span>
@@ -110,6 +110,25 @@
           </section>
         </div>
 
+        <!-- Obsidian 与 Notion 联动 -->
+        <section class="panel" id="dashboard-integrations" aria-label="Obsidian 与 Notion 联动">
+          <div class="panel-head">
+            <div>
+              <h2>Obsidian 与 Notion 联动</h2>
+              <span class="muted" id="obsidian-status-text">正在检测本机 Obsidian 主库...</span>
+            </div>
+            <div class="panel-controls">
+              <a class="text-action accent-text hidden" id="btn-open-obsidian-vault" href="#">打开 Obsidian 主库</a>
+              <button class="text-action" id="btn-copy-notion-digest" type="button">复制 Notion 重点项目总表</button>
+            </div>
+          </div>
+          <form class="inline-form" id="obsidian-inbox-form">
+            <input type="text" id="obs-inbox-title" placeholder="速记标题（可选）" />
+            <input type="text" id="obs-inbox-content" placeholder="随手记一条想法，严格按 AGENTS.md 写入 Obsidian 01-收集箱/ 并自动记日志" required />
+            <button class="btn-primary" type="submit">投递到收集箱</button>
+          </form>
+        </section>
+
         <!-- 全盘项目台账 -->
         <section class="panel" id="dashboard-projects" aria-label="全盘项目与成品台账">
           <div class="panel-head">
@@ -118,6 +137,10 @@
               <span class="muted" id="projects-subinfo">自动发现并实时监听所有已配置的开发根目录</span>
             </div>
             <div class="panel-controls">
+              <div class="segmented" id="project-view-mode" role="tablist" aria-label="项目展示模式">
+                <button class="seg-btn active" data-mode="family" type="button">系列分组</button>
+                <button class="seg-btn" data-mode="flat" type="button">平铺全部</button>
+              </div>
               <input class="stage-search" id="project-search" type="search" placeholder="搜项目名、技术栈..." />
               <select class="select-input" id="project-stack-filter" aria-label="技术栈筛选">
                 <option value="all">全部技术栈</option>
@@ -203,7 +226,8 @@
           <div class="segmented" id="galaxy-filter" role="tablist" aria-label="星域筛选">
             <button class="seg-btn active" data-kind="all" type="button">全部</button>
             <button class="seg-btn" data-kind="project" type="button">项目</button>
-            <button class="seg-btn" data-kind="note" type="button">笔记</button>
+            <button class="seg-btn" data-kind="vault" type="button">Obsidian</button>
+            <button class="seg-btn" data-kind="note" type="button">速记</button>
             <button class="seg-btn" data-kind="bookmark" type="button">工具</button>
             <button class="seg-btn" data-kind="deliverable" type="button">成品</button>
           </div>
@@ -212,7 +236,8 @@
             <option value="Antigravity">Antigravity</option>
             <option value="Codex">Codex</option>
             <option value="Gemini">Gemini</option>
-            <option value="本地笔记">本地笔记</option>
+            <option value="Obsidian">Obsidian 主库</option>
+            <option value="本地笔记">星枢速记</option>
           </select>
           <input class="stage-search" id="galaxy-search" type="search" placeholder="高亮定位节点..." />
         </div>
@@ -421,6 +446,12 @@
     <section class="view" id="view-notes" aria-label="本地知识库">
       <div class="notes-shell">
         <aside class="notes-sidebar">
+          <div class="notes-source-bar">
+            <div class="segmented full" id="notes-source-toggle" role="tablist" aria-label="知识库来源">
+              <button class="seg-btn active" data-src="local" type="button">星枢速记</button>
+              <button class="seg-btn" data-src="obsidian" type="button">Obsidian 主库</button>
+            </div>
+          </div>
           <div class="notes-side-head">
             <input type="search" class="stage-search full" id="notes-search" placeholder="检索标题、正文或标签..." />
             <button class="btn-primary" id="btn-new-note" type="button">新建</button>
@@ -438,6 +469,7 @@
                 <button class="seg-btn" data-mode="preview" type="button">预览</button>
               </div>
               <button class="text-action" id="btn-note-pin" type="button">置顶</button>
+              <a class="text-action accent-text hidden" id="btn-open-in-obsidian" href="#">在 Obsidian 打开</a>
               <button class="text-action danger-text" id="btn-note-delete" type="button">删除</button>
               <button class="btn-primary" id="btn-note-save" type="button">保存</button>
             </div>
@@ -480,7 +512,7 @@
         </section>
 
         <section class="panel">
-          <h2>已开放的 8 个工具</h2>
+          <h2>已开放的 11 个工具</h2>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
