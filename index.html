@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="observatory">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星枢 · 3D 空间指挥台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="brand" data-action="go-dashboard" role="button" tabindex="0" aria-label="返回指挥台">
+      <svg class="brand-mark" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
+        <circle cx="14" cy="14" r="10.5" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.45" />
+        <ellipse cx="14" cy="14" rx="12" ry="4.8" transform="rotate(-24 14 14)" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.85" />
+        <circle cx="14" cy="14" r="3.2" fill="currentColor" />
+        <circle cx="23.2" cy="9.8" r="1.5" fill="#64C8E8" />
+      </svg>
+      <span class="brand-name">星枢</span>
+    </div>
+
+    <nav class="nav-tabs" id="nav-tabs" role="tablist" aria-label="工作区切换">
+      <button class="nav-tab active" role="tab" aria-selected="true" data-view="dashboard">指挥台</button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-view="galaxy">知识星系</button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-view="raytracer">光追实验室</button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-view="notes">知识库</button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-view="mcp">MCP 接入</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <select class="select-input theme-select" id="theme-select" aria-label="切换界面主题">
+        <option value="observatory">深海天文台</option>
+        <option value="silver">极地银灰</option>
+        <option value="forest">森林苔岩</option>
+      </select>
+      <button class="search-trigger" id="btn-open-palette" type="button" aria-label="打开全局搜索">
+        <span>搜索与命令</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 视图 1：指挥台 -->
+    <section class="view active" id="view-dashboard" aria-label="个人指挥台">
+      <div class="dash-wrap">
+        <div class="demo-banner hidden" id="demo-banner">
+          当前处于在线静态演示模式，笔记与打卡保存在浏览器本地；克隆仓库后本地运行即可解锁全盘自动扫描与 MCP Server。
+        </div>
+
+        <div class="dash-head">
+          <div>
+            <h1>个人空间指挥台</h1>
+            <p class="muted" id="dash-sync-info">正在加载本机项目、知识库与权益数据...</p>
+          </div>
+          <div class="dash-head-actions">
+            <span class="live-clock tabular muted" id="live-clock">--:--:--</span>
+            <button class="btn-primary" id="btn-rescan" type="button">重新扫描本机</button>
+          </div>
+        </div>
+
+        <div class="metrics-strip" id="metrics-strip">
+          <div class="metric-item" data-jump="dashboard-projects">
+            <span class="metric-val tabular" id="stat-projects">0</span>
+            <span class="metric-lbl">全部项目</span>
+          </div>
+          <div class="metric-item" data-jump="notes">
+            <span class="metric-val tabular" id="stat-notes">0</span>
+            <span class="metric-lbl" id="stat-notes-lbl">Obsidian 与笔记</span>
+          </div>
+          <div class="metric-item" data-jump="dashboard-bookmarks">
+            <span class="metric-val tabular" id="stat-bookmarks">0</span>
+            <span class="metric-lbl">AI 工具与书签</span>
+          </div>
+          <div class="metric-item" data-jump="galaxy">
+            <span class="metric-val tabular" id="stat-deliverables">0</span>
+            <span class="metric-lbl">成品归档</span>
+          </div>
+        </div>
+
+        <!-- 打卡与热榜双栏 -->
+        <div class="split-panels">
+          <section class="panel" aria-label="本月权益回本打卡">
+            <div class="panel-head">
+              <div>
+                <h2>本月权益回本打卡</h2>
+                <span class="muted tabular" id="quota-summary">正在统计账期进度</span>
+              </div>
+              <button class="text-action" id="btn-toggle-quota-form" type="button">新增打卡项</button>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="quota-progress-fill"></div>
+            </div>
+            <div class="quota-grid" id="quota-grid"></div>
+            <form class="inline-form hidden" id="quota-add-form">
+              <input type="text" id="quota-new-title" placeholder="打卡项名称，例如：试用 AI Studio" required />
+              <input type="text" id="quota-new-hint" placeholder="提示备注（可选）" />
+              <button class="btn-primary" type="submit">添加</button>
+            </form>
+          </section>
+
+          <section class="panel" aria-label="技术与开源情报">
+            <div class="panel-head">
+              <div>
+                <h2>技术与开源热榜</h2>
+                <span class="muted" id="feeds-source">借鉴 Glance 轻量聚合栏</span>
+              </div>
+              <button class="text-action" id="btn-refresh-feeds" type="button">刷新</button>
+            </div>
+            <div class="feeds-list" id="feeds-list"></div>
+          </section>
+        </div>
+
+        <!-- Obsidian 与 Notion 联动 -->
+        <section class="panel" id="dashboard-integrations" aria-label="Obsidian 与 Notion 联动">
+          <div class="panel-head">
+            <div>
+              <h2>Obsidian 与 Notion 联动</h2>
+              <span class="muted" id="obsidian-status-text">正在检测本机 Obsidian 主库...</span>
+            </div>
+            <div class="panel-controls">
+              <a class="text-action accent-text hidden" id="btn-open-obsidian-vault" href="#">打开 Obsidian 主库</a>
+              <button class="text-action" id="btn-copy-notion-digest" type="button">复制 Notion 重点项目总表</button>
+            </div>
+          </div>
+          <form class="inline-form" id="obsidian-inbox-form">
+            <input type="text" id="obs-inbox-title" placeholder="速记标题（可选）" />
+            <input type="text" id="obs-inbox-content" placeholder="随手记一条想法，严格按 AGENTS.md 写入 Obsidian 01-收集箱/ 并自动记日志" required />
+            <button class="btn-primary" type="submit">投递到收集箱</button>
+          </form>
+        </section>
+
+        <!-- 全盘项目台账 -->
+        <section class="panel" id="dashboard-projects" aria-label="全盘项目与成品台账">
+          <div class="panel-head">
+            <div>
+              <h2>全盘项目台账</h2>
+              <span class="muted" id="projects-subinfo">自动发现并实时监听所有已配置的开发根目录</span>
+            </div>
+            <div class="panel-controls">
+              <div class="segmented" id="project-view-mode" role="tablist" aria-label="项目展示模式">
+                <button class="seg-btn active" data-mode="family" type="button">系列分组</button>
+                <button class="seg-btn" data-mode="flat" type="button">平铺全部</button>
+              </div>
+              <input class="stage-search" id="project-search" type="search" placeholder="搜项目名、技术栈..." />
+              <select class="select-input" id="project-stack-filter" aria-label="技术栈筛选">
+                <option value="all">全部技术栈</option>
+              </select>
+            </div>
+          </div>
+          <div class="origin-tabs-row">
+            <div class="segmented" id="project-origin-filter" role="tablist" aria-label="项目来源">
+              <button class="seg-btn active" data-origin="all" type="button">全部来源</button>
+              <button class="seg-btn" data-origin="Antigravity" type="button">Antigravity</button>
+              <button class="seg-btn" data-origin="Codex" type="button">Codex</button>
+              <button class="seg-btn" data-origin="Gemini" type="button">Gemini</button>
+            </div>
+            <span class="muted tabular" id="projects-count-label"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th>项目名称</th>
+                  <th>来源</th>
+                  <th>技术栈</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="projects-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- AI 工具与书签 -->
+        <section class="panel" id="dashboard-bookmarks" aria-label="AI 工具与书签">
+          <div class="panel-head">
+            <div>
+              <h2>AI 工具与书签</h2>
+              <span class="muted">汇总自本地看板与浏览器书签</span>
+            </div>
+            <div class="panel-controls">
+              <select class="select-input" id="bookmark-cat-filter" aria-label="书签分类筛选">
+                <option value="all">全部分类</option>
+              </select>
+              <button class="text-action" id="btn-toggle-bm-form" type="button">新增书签</button>
+            </div>
+          </div>
+          <form class="inline-form hidden" id="bookmark-add-form">
+            <input type="text" id="bm-new-title" placeholder="工具或网站名称" required />
+            <input type="url" id="bm-new-url" placeholder="https://..." required />
+            <input type="text" id="bm-new-cat" placeholder="分类（如 图形学）" />
+            <button class="btn-primary" type="submit">保存</button>
+          </form>
+          <div class="bookmarks-grid" id="bookmarks-grid"></div>
+        </section>
+
+        <!-- 快捷指令板 -->
+        <section class="panel" aria-label="常用指令板">
+          <div class="panel-head">
+            <div>
+              <h2>快捷指令板</h2>
+              <span class="muted">点击直接复制并粘贴发给 AI 助手</span>
+            </div>
+          </div>
+          <div class="prompts-grid" id="prompts-grid"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 视图 2：3D 知识星系 -->
+    <section class="view view-stage" id="view-galaxy" aria-label="3D 知识星系">
+      <canvas id="galaxy-canvas"></canvas>
+
+      <div class="stage-overlay-tl">
+        <div class="stage-title-bar">
+          <h2>知识星系</h2>
+          <span class="muted tabular" id="galaxy-stats">0 节点 · 0 连线</span>
+        </div>
+        <div class="stage-controls">
+          <div class="segmented" id="galaxy-layout" role="tablist" aria-label="星系布局">
+            <button class="seg-btn active" data-layout="orbit" type="button">天文台轨道</button>
+            <button class="seg-btn" data-layout="force" type="button">3D 引力物理</button>
+          </div>
+          <div class="segmented" id="galaxy-filter" role="tablist" aria-label="星域筛选">
+            <button class="seg-btn active" data-kind="all" type="button">全部</button>
+            <button class="seg-btn" data-kind="project" type="button">项目</button>
+            <button class="seg-btn" data-kind="vault" type="button">Obsidian</button>
+            <button class="seg-btn" data-kind="note" type="button">速记</button>
+            <button class="seg-btn" data-kind="bookmark" type="button">工具</button>
+            <button class="seg-btn" data-kind="deliverable" type="button">成品</button>
+          </div>
+          <select class="select-input" id="galaxy-origin-filter" aria-label="来源筛选">
+            <option value="all">全部来源</option>
+            <option value="Antigravity">Antigravity</option>
+            <option value="Codex">Codex</option>
+            <option value="Gemini">Gemini</option>
+            <option value="Obsidian">Obsidian 主库</option>
+            <option value="本地笔记">星枢速记</option>
+          </select>
+          <input class="stage-search" id="galaxy-search" type="search" placeholder="高亮定位节点..." />
+        </div>
+        <div class="physics-bar hidden" id="galaxy-physics-bar">
+          <label>排斥力 <input type="range" id="ctrl-repulsion" min="400" max="3200" step="100" value="1400" /></label>
+          <label>弹簧距 <input type="range" id="ctrl-linkdist" min="50" max="200" step="10" value="110" /></label>
+        </div>
+      </div>
+
+      <div class="stage-overlay-bl">
+        <span>拖拽旋转 · 滚轮缩放 · Shift+拖星体钉住位置 · 双击聚焦 · 悬停高亮邻域</span>
+        <div class="stage-mini-actions">
+          <button class="text-action" id="btn-galaxy-rotate" type="button">暂停自转</button>
+          <button class="text-action" id="btn-galaxy-reset" type="button">重置视角</button>
+          <button class="text-action accent-text" id="btn-galaxy-to-rt" type="button">同步至光追晶核</button>
+        </div>
+      </div>
+
+      <aside class="inspector-drawer hidden" id="galaxy-inspector" aria-label="节点详情">
+        <div class="inspector-head">
+          <span class="muted" id="insp-kind">节点</span>
+          <button class="icon-btn" id="btn-insp-close" type="button" aria-label="关闭详情">×</button>
+        </div>
+        <h3 id="insp-title">-</h3>
+        <p class="muted" id="insp-meta"></p>
+        <p class="insp-summary" id="insp-summary"></p>
+        <div class="insp-actions" id="insp-actions"></div>
+      </aside>
+    </section>
+
+    <!-- 视图 3：WebGL2 实时光追实验室 -->
+    <section class="view view-stage" id="view-raytracer" aria-label="WebGL2 实时光追实验室">
+      <canvas id="rt-canvas"></canvas>
+
+      <div class="stage-overlay-tl">
+        <div class="stage-title-bar">
+          <h2>光追实验室</h2>
+          <span class="muted tabular" id="rt-telemetry">初始化 WebGL2 渲染管线...</span>
+        </div>
+        <div class="stage-controls">
+          <div class="segmented" id="rt-presets" role="tablist" aria-label="光追场景预设">
+            <button class="seg-btn active" data-preset="orbit" type="button">光学星轨</button>
+            <button class="seg-btn" data-preset="prism" type="button">双星棱镜</button>
+            <button class="seg-btn" data-preset="cornell" type="button">康奈尔玻璃盒</button>
+            <button class="seg-btn" data-preset="nexus" type="button">星枢晶核</button>
+            <button class="seg-btn" data-preset="sunset" type="button">日落海面</button>
+            <button class="seg-btn" data-preset="voxel" type="button">体素沙盒</button>
+          </div>
+        </div>
+        <div class="converge-track" aria-hidden="true">
+          <div class="converge-fill" id="rt-converge-fill"></div>
+        </div>
+      </div>
+
+      <div class="stage-overlay-bl">
+        <span>拖拽旋转镜头 · 滚轮缩放 · Shift+点击拖动球体 · 双击重置机位</span>
+        <div class="stage-mini-actions">
+          <button class="text-action" id="btn-rt-toggle-panel" type="button">收起面板</button>
+        </div>
+      </div>
+
+      <aside class="rt-panel" id="rt-panel" aria-label="光追光学参数面板">
+        <div class="rt-panel-scroll">
+          <div class="rt-group">
+            <h3>采样与输出</h3>
+            <div class="rt-btn-row">
+              <button class="btn-primary" id="btn-rt-export" type="button">导出 PNG 大片</button>
+              <button class="text-action" id="btn-rt-pause" type="button">暂停</button>
+              <button class="text-action" id="btn-rt-reset" type="button">重采样</button>
+            </div>
+            <label class="slider-row">
+              <span>目标收敛采样</span>
+              <select class="select-input" id="ctrl-target-spp">
+                <option value="32">32 SPP（快速预览）</option>
+                <option value="64">64 SPP（清晰）</option>
+                <option value="128" selected>128 SPP（推荐）</option>
+                <option value="256">256 SPP（精细）</option>
+                <option value="0">无限累加</option>
+              </select>
+            </label>
+            <button class="text-action accent-text rt-save-note" id="btn-rt-save-note" type="button">把当前光学参数存为知识库笔记</button>
+          </div>
+
+          <div class="rt-group">
+            <h3>渲染画质</h3>
+            <div class="segmented" id="rt-quality" role="tablist" aria-label="渲染分辨率档位">
+              <button class="seg-btn" data-scale="0.5" type="button">流畅</button>
+              <button class="seg-btn active" data-scale="0.72" type="button">均衡</button>
+              <button class="seg-btn" data-scale="1.2" type="button">高清</button>
+            </div>
+          </div>
+
+          <div class="rt-group">
+            <h3>光照与 HDR 环境</h3>
+            <label class="slider-row">
+              <span>HDR 环境贴图</span>
+              <select class="select-input" id="ctrl-env-preset">
+                <option value="0" selected>深海天文台（琥珀×冰青）</option>
+                <option value="1">黄金工作室（三点棚拍灯条）</option>
+                <option value="2">极地冰原（高海拔日光）</option>
+                <option value="3">暗室双灯（高反差轮廓光）</option>
+              </select>
+            </label>
+            <label class="slider-row">
+              <span>主光方位角 <b class="tabular" id="val-azimuth">41°</b></span>
+              <input type="range" id="ctrl-azimuth" min="0" max="360" step="2" value="41" />
+            </label>
+            <label class="slider-row">
+              <span>环境光强度 <b class="tabular" id="val-env">1.00</b></span>
+              <input type="range" id="ctrl-env" min="0.2" max="2.2" step="0.05" value="1.0" />
+            </label>
+            <label class="slider-row">
+              <span>玻璃焦散强度 <b class="tabular" id="val-caustic">0.36</b></span>
+              <input type="range" id="ctrl-caustic" min="0" max="1.2" step="0.04" value="0.36" />
+            </label>
+          </div>
+
+          <div class="rt-group hidden" id="rt-voxel-group">
+            <h3>体素建造工具（Alt 放 / Shift 拆）</h3>
+            <div class="segmented full" id="voxel-tool-toggle" role="tablist" aria-label="体素操作工具">
+              <button class="seg-btn active" data-tool="orbit" type="button">旋转</button>
+              <button class="seg-btn" data-tool="place" type="button">放置方块</button>
+              <button class="seg-btn" data-tool="erase" type="button">敲除方块</button>
+            </div>
+            <label class="slider-row">
+              <span>方块材质</span>
+              <select class="select-input" id="ctrl-voxel-mat">
+                <option value="3" selected>冰晶玻璃（折射）</option>
+                <option value="2">拉丝黄铜（金属）</option>
+                <option value="1">暖沙石材（漫反射）</option>
+                <option value="4">暖琥珀灯块（发光）</option>
+                <option value="5">冰青灯块（发光）</option>
+                <option value="6">深青陶釉（缎面）</option>
+              </select>
+            </label>
+            <div class="rt-btn-row">
+              <button class="text-action" data-vox-preset="arch" type="button">天文拱门</button>
+              <button class="text-action" data-vox-preset="pyramid" type="button">玻璃金字塔</button>
+              <button class="text-action" data-vox-preset="empty" type="button">清空底座</button>
+            </div>
+          </div>
+
+          <div class="rt-group">
+            <h3>镜头与渲染</h3>
+            <label class="slider-row">
+              <span>视野焦距 FOV <b class="tabular" id="val-fov">42°</b></span>
+              <input type="range" id="ctrl-fov" min="24" max="75" step="1" value="42" />
+            </label>
+            <label class="slider-row">
+              <span>光圈景深 DoF <b class="tabular" id="val-aperture">0.08</b></span>
+              <input type="range" id="ctrl-aperture" min="0" max="0.45" step="0.01" value="0.08" />
+            </label>
+            <label class="slider-row">
+              <span>对焦距离 <b class="tabular" id="val-focus">6.2</b></span>
+              <input type="range" id="ctrl-focus" min="2.0" max="14.0" step="0.1" value="6.2" />
+            </label>
+            <label class="slider-row">
+              <span>曝光增益 <b class="tabular" id="val-exposure">1.05</b></span>
+              <input type="range" id="ctrl-exposure" min="0.4" max="2.4" step="0.05" value="1.05" />
+            </label>
+            <label class="slider-row">
+              <span>光线反弹次数 <b class="tabular" id="val-bounces">5</b></span>
+              <input type="range" id="ctrl-bounces" min="2" max="8" step="1" value="5" />
+            </label>
+          </div>
+
+          <div class="rt-group">
+            <h3>选中物体材质</h3>
+            <select class="select-input full" id="ctrl-obj-select" aria-label="选择场景物体"></select>
+            <label class="slider-row">
+              <span>材质类型</span>
+              <select class="select-input" id="ctrl-mat-type">
+                <option value="0">漫反射</option>
+                <option value="1">金属反射</option>
+                <option value="2">折射玻璃</option>
+                <option value="3">自发光光源</option>
+              </select>
+            </label>
+            <label class="slider-row">
+              <span>主色调</span>
+              <input type="color" id="ctrl-mat-color" value="#64c8e8" />
+            </label>
+            <label class="slider-row">
+              <span>表面粗糙度 <b class="tabular" id="val-rough">0.05</b></span>
+              <input type="range" id="ctrl-rough" min="0" max="1" step="0.01" value="0.05" />
+            </label>
+            <label class="slider-row">
+              <span>玻璃折射率 IOR <b class="tabular" id="val-ior">1.52</b></span>
+              <input type="range" id="ctrl-ior" min="1.10" max="2.40" step="0.02" value="1.52" />
+            </label>
+            <label class="slider-row">
+              <span>发光强度 <b class="tabular" id="val-emit">0.0</b></span>
+              <input type="range" id="ctrl-emit" min="0" max="12" step="0.2" value="0" />
+            </label>
+          </div>
+        </div>
+      </aside>
+
+      <div class="rt-fallback hidden" id="rt-fallback">
+        <h3>当前浏览器不支持 WebGL2</h3>
+        <p class="muted">请使用新版 Edge 或 Chrome 打开星枢以启用实时路径追踪实验室。</p>
+      </div>
+    </section>
+
+    <!-- 视图 4：本地知识库 -->
+    <section class="view" id="view-notes" aria-label="本地知识库">
+      <div class="notes-shell">
+        <aside class="notes-sidebar">
+          <div class="notes-source-bar">
+            <div class="segmented full" id="notes-source-toggle" role="tablist" aria-label="知识库来源">
+              <button class="seg-btn active" data-src="local" type="button">星枢速记</button>
+              <button class="seg-btn" data-src="obsidian" type="button">Obsidian 主库</button>
+            </div>
+          </div>
+          <div class="notes-side-head">
+            <input type="search" class="stage-search full" id="notes-search" placeholder="检索标题、正文或标签..." />
+            <button class="btn-primary" id="btn-new-note" type="button">新建</button>
+          </div>
+          <div class="notes-list" id="notes-list"></div>
+        </aside>
+
+        <div class="notes-main">
+          <div class="notes-toolbar">
+            <input type="text" class="note-title-input" id="note-title" placeholder="输入笔记标题" />
+            <div class="notes-toolbar-right">
+              <div class="segmented" id="note-mode-toggle" role="tablist" aria-label="编辑模式">
+                <button class="seg-btn active" data-mode="split" type="button">分栏</button>
+                <button class="seg-btn" data-mode="edit" type="button">编辑</button>
+                <button class="seg-btn" data-mode="preview" type="button">预览</button>
+              </div>
+              <button class="text-action" id="btn-note-pin" type="button">置顶</button>
+              <a class="text-action accent-text hidden" id="btn-open-in-obsidian" href="#">在 Obsidian 打开</a>
+              <button class="text-action danger-text" id="btn-note-delete" type="button">删除</button>
+              <button class="btn-primary" id="btn-note-save" type="button">保存</button>
+            </div>
+          </div>
+
+          <div class="notes-meta-row">
+            <input type="text" id="note-category" placeholder="分类（如 图形学）" />
+            <input type="text" id="note-tags" placeholder="标签，用逗号分隔" />
+            <span class="muted tabular" id="note-save-status">就绪</span>
+          </div>
+
+          <div class="notes-workspace mode-split" id="notes-workspace">
+            <textarea class="note-editor" id="note-content" placeholder="支持 Markdown 与 [[双向链接]]，例如 [[星枢使用指南]]"></textarea>
+            <article class="note-preview" id="note-preview"></article>
+          </div>
+
+          <div class="notes-backlinks" id="note-backlinks"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 5：MCP 接入 -->
+    <section class="view" id="view-mcp" aria-label="MCP Server 接入">
+      <div class="dash-wrap mcp-wrap">
+        <div class="dash-head">
+          <div>
+            <h1>专属 MCP Server 接入</h1>
+            <p class="muted">让 Antigravity、Claude 或 Cursor 直接读写星枢的本地知识库、全部项目台账与月度打卡。</p>
+          </div>
+          <div class="dash-head-actions">
+            <button class="btn-primary" id="btn-copy-mcp-config" type="button">复制 MCP 配置 JSON</button>
+          </div>
+        </div>
+
+        <section class="panel">
+          <h2>客户端配置片段</h2>
+          <p class="muted">将下面配置贴入 MCP 配置文件的 <code>mcpServers</code> 字段即可生效，无需安装任何 npm 包。</p>
+          <pre class="code-box" id="mcp-config-code">正在加载配置...</pre>
+          <div class="mcp-paths" id="mcp-paths"></div>
+        </section>
+
+        <section class="panel">
+          <h2>已开放的 11 个工具</h2>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>工具名</th>
+                  <th>能力说明</th>
+                </tr>
+              </thead>
+              <tbody id="mcp-tools-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>直接发给 AI 助手的示例指令</h2>
+          <div class="prompts-grid" id="mcp-examples"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- 全局命令面板 Ctrl+K -->
+  <div class="palette-backdrop hidden" id="palette-backdrop" role="dialog" aria-modal="true" aria-label="全局命令面板">
+    <div class="palette-box">
+      <input type="text" id="palette-input" placeholder="输入关键词搜索项目、笔记、工具，或输入指令跳转..." autocomplete="off" />
+      <div class="palette-results" id="palette-results"></div>
+    </div>
+  </div>
+
+  <!-- 项目 README 预览弹窗 -->
+  <div class="palette-backdrop hidden" id="readme-backdrop" role="dialog" aria-modal="true" aria-label="项目 README 预览">
+    <div class="readme-modal">
+      <div class="readme-head">
+        <strong id="readme-title">README</strong>
+        <button class="icon-btn" id="btn-readme-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <article class="note-preview readme-body" id="readme-body"></article>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
